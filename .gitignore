@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+*.pyo
+*.log
+运行日志.txt
+.DS_Store
+Thumbs.db
+~$*
+.venv/
+venv/
+
+# 本地书稿：任何电子书 / 文献都不进仓库
+reader/书稿/*
+!reader/书稿/.gitkeep
+
+# 解析器测试样本（由 reader/tools/make_test_files.py 生成）
+reader/samples/
+
+# 本地文献生成脚本（不属于阅读器本体）
+builders/
