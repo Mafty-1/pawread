@@ -331,7 +331,7 @@ def _ncx_toc(xml_text):
             # 先走子节点：同一个 href 时，细的章标题盖过卷标题
             walk(point, top_title or label)
             if href and label:
-                out.setdefault(href, (label, top_title or label))
+                out.setdefault(href, (label, top_title))
 
     walk(navmap, "")
     return out
@@ -366,7 +366,7 @@ def _nav_toc(html_text):
             if sub is not None:
                 walk(sub, top_title or label)
             if href and label:
-                out.setdefault(href, (label, top_title or label))
+                out.setdefault(href, (label, top_title))
 
     for el in root.iter():
         if _local(el.tag) == "nav":
@@ -463,18 +463,40 @@ def parse_epub(path):
                     if kind == "h2":
                         chap_title = text
                         break
-            if not chap_title:
-                chap_title = "第 %d 节" % (len(chapters) + 1)
-            # 正文里第一个块如果就是这章的标题，去掉，别重复显示
-            body = [{"t": t, "x": x} for t, x in blocks]
-            if body and body[0]["x"] == chap_title:
-                body = body[1:]
-            chapters.append({"title": chap_title, "vol": vol, "blocks": body})
+            # 一个 spine 文件里常常塞了好几章（Gutenberg 那种按大块切分的 epub），
+            # 再按「CHAPTER XI.」「第X章」这类标题把它拆开
+            chapters.extend(_epub_split(blocks, chap_title, vol))
 
     if not chapters:
         raise Unsupported("epub 里没读到正文（可能全是图片）。")
     meta = "　".join(x for x in [creator and ("作者：" + creator), publisher, date] if x)
     return build_book(path, "epub", chapters, title=title, meta=meta)
+
+
+def _epub_split(blocks, nav_title, vol):
+    """把单个 XHTML 文档按章标题拆成若干章；没有章标题就整块一章。"""
+    chunks = []
+    cur = {"title": "", "blocks": []}
+    for kind, text in blocks:
+        if kind == "h2" and len(text) <= 80 and CHAPTER_RE.match(text):
+            if cur["blocks"] or cur["title"]:
+                chunks.append(cur)
+            cur = {"title": text, "blocks": []}
+            continue
+        cur["blocks"].append({"t": kind, "x": text})
+    if cur["blocks"] or cur["title"]:
+        chunks.append(cur)
+    if not chunks:
+        return []
+
+    if not chunks[0]["title"]:
+        chunks[0]["title"] = nav_title or ""
+    for c in chunks:
+        c["vol"] = vol
+        # 正文第一块若是标题本身，去掉
+        if c["blocks"] and c["blocks"][0]["x"] == c["title"]:
+            c["blocks"] = c["blocks"][1:]
+    return chunks
 
 
 # ---------------------------------------------------------------- FB2
@@ -791,12 +813,12 @@ def parse_mobi(path):
         header_len = struct.unpack(">I", rec0[20:24])[0]
         if len(rec0) >= 28:
             encoding = struct.unpack(">I", rec0[24:28])[0]
-        # 完整书名：MOBI 头偏移 84 处是 nameOffset，88 是 nameLength（相对记录 0 的 MOBI 头）
+        # 完整书名：MOBI 头偏移 84 处是 nameOffset，88 是 nameLength
+        # （offset 相对记录 0 的起点，不是相对 MOBI 头）
         if header_len >= 92 and len(rec0) >= 92:
             name_off, name_len = struct.unpack(">II", rec0[84:92])
-            start = 16 + name_off
-            if name_off and name_len and start + name_len <= len(rec0):
-                raw_name = rec0[start:start + name_len]
+            if name_off and name_len and name_off + name_len <= len(rec0):
+                raw_name = rec0[name_off:name_off + name_len]
                 try:
                     book_name = raw_name.decode("utf-8" if encoding == 65001 else "cp1252",
                                                 "replace").strip()
