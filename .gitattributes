@@ -1,0 +1,3 @@
+# Windows 批处理必须是 CRLF，且 start.bat 用 GBK 保存（cmd 按系统码页读脚本，
+# 存成 UTF-8 会把中文行拆成乱码命令）
+*.bat text eol=crlf
